@@ -1,0 +1,17 @@
+# Local development: ./gradlew bootRun, Docker Compose and the Spring tests use this profile.
+# Settings here override application.yml.
+
+springdoc:
+  swagger-ui:
+    enabled: true
+  api-docs:
+    enabled: true
+
+endpoints:
+  bank:
+    # The bank simulator started by Docker Compose
+    base-url: http://localhost:8080
+
+logging:
+  level:
+    com.checkout.payment.gateway: DEBUG

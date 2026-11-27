@@ -15,13 +15,109 @@ repositories {
     mavenCentral()
 }
 
+// Spring Boot 3.1.5 brings Testcontainers 1.18.3, which can't talk to Docker Engine 29+
+ext['testcontainers.version'] = '1.21.4'
+
+sourceSets {
+    // Application code and its unit tests live in payment-gateway-api/
+    main {
+        java.srcDirs = ['payment-gateway-api/src/main/java']
+        resources.srcDirs = ['payment-gateway-api/src/main/resources']
+    }
+    test {
+        java.srcDirs = ['payment-gateway-api/src/test/java']
+        resources.srcDirs = ['payment-gateway-api/src/test/resources']
+    }
+    paymentGatewayIt {
+        java.srcDirs = ['payment-gateway-it/src/test/java']
+        resources.srcDirs = ['payment-gateway-it/src/test/resources']
+        // The acceptance tests start the gateway in the same JVM, so they need the app classes
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+
+// Acceptance tests get the same dependencies as unit tests (Spring Web, starter-test, ...)
+configurations {
+    paymentGatewayItImplementation.extendsFrom testImplementation
+    paymentGatewayItRuntimeOnly.extendsFrom testRuntimeOnly
+}
+
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-web'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'io.micrometer:micrometer-registry-prometheus'
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.2.0'
 
+    // Version comes from Spring Boot's dependency management
+    compileOnly 'org.projectlombok:lombok'
+    annotationProcessor 'org.projectlombok:lombok'
+
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+
+    paymentGatewayItImplementation platform('io.cucumber:cucumber-bom:7.13.0')
+    paymentGatewayItImplementation 'io.cucumber:cucumber-java'
+    paymentGatewayItImplementation 'io.cucumber:cucumber-spring'
+    paymentGatewayItImplementation 'io.cucumber:cucumber-junit-platform-engine'
+    paymentGatewayItImplementation 'org.junit.platform:junit-platform-suite'
+    paymentGatewayItImplementation 'org.testcontainers:testcontainers'
 }
 
 tasks.named('test') {
     useJUnitPlatform()
+    // Always delete the build folder and rebuild first, so unit tests never run against stale
+    // classes and are never skipped as UP-TO-DATE
+    dependsOn tasks.named('clean')
+    outputs.upToDateWhen { false }
+}
+
+// dependsOn doesn't order tasks, so without this Gradle could run clean after compiling and
+// delete the classes the tests need
+tasks.matching { it.name != 'clean' }.configureEach {
+    mustRunAfter tasks.named('clean')
+}
+
+// Run locally against the Docker Compose bank simulator (see application-local.yml)
+tasks.named('bootRun') {
+    systemProperty 'spring.profiles.active', 'local'
+    // Always delete the build folder and rebuild first, so the app never starts from stale classes
+    dependsOn tasks.named('clean')
+}
+
+// Cucumber acceptance tests live in payment-gateway-it/ at the project root. Run with ./gradlew it-tests
+tasks.register('it-tests', Test) {
+    description = 'Runs the Cucumber acceptance tests in payment-gateway-it/.'
+    group = 'verification'
+    testClassesDirs = sourceSets.paymentGatewayIt.output.classesDirs
+    classpath = sourceSets.paymentGatewayIt.runtimeClasspath
+    useJUnitPlatform()
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+    }
+    shouldRunAfter tasks.named('test')
+    // The simulator rules are read from disk, so re-run the tests when they change
+    inputs.dir('imposters')
+    // Like the unit tests, always delete the build folder and rebuild first
+    dependsOn tasks.named('clean')
+    outputs.upToDateWhen { false }
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('it-tests')
+}
+
+// Shorter names for the common commands. bootRun and build still work.
+tasks.register('start') {
+    description = 'Starts the gateway with the local profile (same as bootRun).'
+    group = 'application'
+    dependsOn tasks.named('bootRun')
+}
+
+tasks.register('verify') {
+    description = 'Compiles and runs the unit and acceptance tests (same as build).'
+    group = 'verification'
+    // test and it-tests already clean first; this keeps verify clean even if they change
+    dependsOn tasks.named('clean')
+    dependsOn tasks.named('build')
 }

@@ -1,0 +1,36 @@
+# Settings for every environment. Local development overrides are in application-local.yml.
+
+server:
+  port: 8090
+
+spring:
+  jackson:
+    deserialization:
+      # Reject a decimal amount such as 10.5 instead of truncating it
+      accept-float-as-int: false
+
+# API docs and Swagger UI are off unless a profile turns them on
+springdoc:
+  swagger-ui:
+    enabled: false
+  api-docs:
+    enabled: false
+
+management:
+  # Internal port for health checks and Prometheus; don't expose it publicly
+  server:
+    port: 8091
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,prometheus
+
+endpoints:
+  bank:
+    # No default: each environment must set base-url (for example with ENDPOINTS_BANK_BASEURL).
+    # The app won't start without it.
+    payments: /payments
+
+rest-client:
+  connect-timeout: 10s
+  read-timeout: 10s
